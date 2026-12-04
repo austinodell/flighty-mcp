@@ -85,7 +85,7 @@ export async function runSyncJob(opts: {
       pagesDone += 1;
       cursor = page.more ? page.nextCursor : null;
       await opts.store.checkpoint(accountId, { pagesDone, cursor, seen: [...seen], unknownFields: unknown, now });
-      console.log(JSON.stringify({ message: 'sync_page_stored', account_id: accountId, page: pagesDone, records: pageRecords.length, more: page.more }));
+      console.error(JSON.stringify({ message: 'sync_page_stored', account_id: accountId, page: pagesDone, records: pageRecords.length, more: page.more }));
       if (!page.more) {
         const published = await opts.store.publish(accountId, { pages: pagesDone, unknownFields: unknown, fetchedAt: utcNow(), now });
         return viewFromMeta(published, { more: false, continuation: 'complete' }, now);

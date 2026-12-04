@@ -6,8 +6,8 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
-mkdirSync(path.join(repoRoot, 'dist'), { recursive: true });
-const out = mkdtempSync(path.join(repoRoot, 'dist', 'access-'));
+mkdirSync(path.join(repoRoot, '.test-build'), { recursive: true });
+const out = mkdtempSync(path.join(repoRoot, '.test-build', 'access-'));
 execFileSync(
   'npx',
   ['--no-install', 'tsc', '--outDir', out, '--declaration', 'false', '--sourceMap', 'false', '--pretty', 'false'],
@@ -113,7 +113,7 @@ test('refetches keys when Access rotates its signing key', async () => {
   assert.equal((await verifyAccessRequest(req(await sign(newKey, goodClaims())), env)).ok, true);
 });
 
-test('fails closed when the Worker is not configured', async () => {
+test('fails closed when Access is not configured', async () => {
   const key = await makeKey('k1');
   serveKeys(key);
   const token = await sign(key, goodClaims());

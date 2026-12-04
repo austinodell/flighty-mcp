@@ -1,6 +1,0 @@
-# Copy to .dev.vars. Do not commit .dev.vars.
-FLIGHTY_TOKEN=
-# Audience (AUD) tag of the self-hosted Access application for flighty-mcp.odell.io.
-# Requests must also carry an Access-issued Cf-Access-Jwt-Assertion header, so test
-# authenticated calls against the deployed hostname.
-ACCESS_AUD=

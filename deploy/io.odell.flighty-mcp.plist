@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  LaunchAgent for flighty-mcp, run in the logged-in user's session like the other mini MCP services.
+  Replace __APP__ with the checkout path and __HOME__ with the home directory.
+  deploy/install.sh does that and copies this to ~/Library/LaunchAgents.
+  Node is Homebrew node@22. Logs go to /usr/local/var/log/mini/flighty-mcp.log.
+  Optional Cloudflare Access: prefer cloudflareAccess.teamDomain and .aud in
+  ~/.flighty-mcp/config.json, next to flightyToken (that file is mode 600, so
+  prefer it over putting FLIGHTY_TOKEN here). If CF_ACCESS_TEAM_DOMAIN, CF_ACCESS_AUD, or any
+  other extra environment variables are already set on the installed
+  LaunchAgent, deploy/install.sh and deploy/update.sh keep them when they
+  rewrite this file. When Access is unset, the server allows only localhost.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>io.odell.flighty-mcp</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/opt/node@22/bin/node</string>
+    <string>__APP__/dist/index.js</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>__APP__</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>FLIGHTY_MCP_CONFIG</key>
+    <string>__HOME__/.flighty-mcp/config.json</string>
+    <key>FLIGHTY_MCP_HOST</key>
+    <string>127.0.0.1</string>
+    <key>FLIGHTY_MCP_PORT</key>
+    <string>8712</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+  <key>StandardOutPath</key>
+  <string>/usr/local/var/log/mini/flighty-mcp.log</string>
+  <key>StandardErrorPath</key>
+  <string>/usr/local/var/log/mini/flighty-mcp.log</string>
+</dict>
+</plist>

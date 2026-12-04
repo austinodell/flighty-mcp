@@ -1,0 +1,16 @@
+{
+  "port": 8712,
+  "allowedHosts": [
+    "flighty-mcp.example.com"
+  ],
+  "cloudflareAccess": {
+    "teamDomain": "team.example.com",
+    "aud": "AUD-TAG-FROM-THE-ACCESS-APPLICATION"
+  },
+  "flightyToken": "FLIGHTY-BEARER-TOKEN",
+  "dbPath": "~/.flighty-mcp/flighty.db",
+  "hourlySync": true,
+  "allowWrites": true,
+  "allowAccountDeletion": false,
+  "logLevel": "info"
+}

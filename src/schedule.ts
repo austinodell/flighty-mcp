@@ -1,4 +1,4 @@
-/** Hourly and queued account refresh. Kept separate from the Worker entrypoint so tests can run it in Node. */
+/** Hourly and queued account refresh: the handlers behind the local sync queue and the hourly timer (src/local-queue.ts). Logs go to stderr. */
 import { FlightyClient } from './client.js';
 import { setEnv, type Env, type SyncQueueMessage } from './env.js';
 import { runSyncJob } from './refresh.js';
@@ -25,7 +25,7 @@ export async function handleSyncMessage(env: Env, message: SyncQueueMessage): Pr
   if (view.more && !view.already_running && !view.refresh_limited && env.SYNC_QUEUE) {
     await env.SYNC_QUEUE.send({ op: 'continue' });
   }
-  console.log(JSON.stringify({
+  console.error(JSON.stringify({
     message: 'sync_step',
     op: message.op,
     status: view.status,
@@ -37,7 +37,7 @@ export async function handleSyncMessage(env: Env, message: SyncQueueMessage): Pr
 
 export async function handleScheduled(env: Env): Promise<void> {
   setEnv(env);
-  console.log(JSON.stringify({ message: 'cron_refresh' }));
+  console.error(JSON.stringify({ message: 'cron_refresh' }));
   if (!env.FLIGHTY_TOKEN) {
     console.error(JSON.stringify({ message: 'cron_skipped', reason: 'no_flighty_token' }));
   } else if (env.SYNC_QUEUE) {

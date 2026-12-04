@@ -1,4 +1,4 @@
-/** D1 persistence for trimmed account snapshots. One published generation is visible to reads. */
+/** Local SQLite (src/db.ts) persistence for trimmed account snapshots. One published generation is visible to reads. */
 import type { SyncRecord } from './records.js';
 import { FlightyError } from './errors.js';
 
@@ -199,7 +199,7 @@ export class AccountStore {
     for (const record of records) {
       const payload = JSON.stringify(record.payload);
       if (payload.length > ROW_LIMIT) {
-        throw new FlightyError('A sync record exceeds the D1 row limit; the page was not published.');
+        throw new FlightyError('A sync record exceeds the cache row limit; the page was not published.');
       }
     }
     for (let i = 0; i < records.length; i += WRITE_BATCH) {

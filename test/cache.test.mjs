@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, mkdirSync, mkdtempSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
-mkdirSync(path.join(repoRoot, 'dist'), { recursive: true });
-const out = mkdtempSync(path.join(repoRoot, 'dist', 'flighty-cache-'));
+mkdirSync(path.join(repoRoot, '.test-build'), { recursive: true });
+const out = mkdtempSync(path.join(repoRoot, '.test-build', 'flighty-cache-'));
 execFileSync(
   'npx',
   ['--no-install', 'tsc', '--outDir', out, '--declaration', 'false', '--sourceMap', 'false', '--pretty', 'false'],
@@ -20,10 +19,11 @@ const { setEnv } = await import(`${base}/env.js`);
 const proto = await import(`${base}/proto.js`);
 const { FlightyClient, clearCache } = await import(`${base}/client.js`);
 const { FlightyService } = await import(`${base}/service.js`);
-const { loadSettings } = await import(`${base}/config.js`);
+const { loadSettings, loadServiceConfig, buildEnv } = await import(`${base}/config.js`);
 const { runSyncJob } = await import(`${base}/refresh.js`);
 const { AccountStore } = await import(`${base}/store.js`);
 const { handleScheduled, handleSyncMessage } = await import(`${base}/schedule.js`);
+const { openDatabase, migrate } = await import(`${base}/db.js`);
 
 const OWNER = '00000000-0000-4000-8000-000000000001';
 const OTHER = '00000000-0000-4000-8000-000000000002';
@@ -89,43 +89,10 @@ function mockFetch(routes) {
 }
 const protoResponse = (bytes, status = 200) => new Response(bytes, { status, headers: { 'Content-Type': 'application/x-protobuf' } });
 
+/** The real Mac mini cache: better-sqlite3 + migrations, in memory. db is the raw handle for assertions. */
 function createSqliteD1() {
-  const db = new DatabaseSync(':memory:');
-  db.exec(readFileSync(path.join(repoRoot, 'migrations/0001_account_cache.sql'), 'utf8'));
-  const d1 = {
-    prepare(sql) {
-      return {
-        _args: [],
-        bind(...args) {
-          this._args = args;
-          return this;
-        },
-        async run() {
-          const info = db.prepare(sql).run(...this._args);
-          return { success: true, meta: { changes: Number(info.changes ?? 0) } };
-        },
-        async all() {
-          return { results: db.prepare(sql).all(...this._args) };
-        },
-        async first() {
-          return db.prepare(sql).get(...this._args) ?? null;
-        },
-      };
-    },
-    async batch(statements) {
-      db.exec('BEGIN');
-      try {
-        const results = [];
-        for (const statement of statements) results.push(await statement.run());
-        db.exec('COMMIT');
-        return results;
-      } catch (error) {
-        db.exec('ROLLBACK');
-        throw error;
-      }
-    },
-  };
-  return { db, d1 };
+  const d1 = openDatabase(':memory:');
+  return { db: d1.sqlite, d1 };
 }
 
 function settings() {
@@ -138,19 +105,68 @@ test.beforeEach(() => {
   mockFetch([]);
 });
 
-test('MCP bearer token is not an authentication path', () => {
+test('MCP bearer token is not an authentication path and the Worker config is gone', () => {
   const index = readFileSync(path.join(repoRoot, 'src/index.ts'), 'utf8');
-  const wrangler = readFileSync(path.join(repoRoot, 'wrangler.jsonc'), 'utf8');
+  const http = readFileSync(path.join(repoRoot, 'src/http.ts'), 'utf8');
   assert.equal(index.includes('MCP_TOKEN'), false);
-  assert.match(wrangler, /flighty-mcp\.odell\.io/);
-  assert.match(wrangler, /"custom_domain": true/);
-  assert.match(wrangler, /"crons": \["0 \* \* \* \*"\]/);
-  assert.match(wrangler, /"traces": \{ "enabled": true/);
-  assert.match(wrangler, /flighty-mcp-sync/);
-  assert.match(wrangler, /"binding": "DB"/);
-  assert.equal(wrangler.includes("OAUTH_KV"), false);
-  assert.match(wrangler, /"ACCESS_TEAM_DOMAIN": "aodell\.cloudflareaccess\.com"/);
-  assert.match(wrangler, /"required": \[[^\]]*"ACCESS_AUD"/);
+  assert.equal(http.includes('MCP_TOKEN'), false);
+  assert.match(http, /verifyAccessRequest/);
+  assert.equal(existsSync(path.join(repoRoot, 'wrangler.jsonc')), false);
+  const plist = readFileSync(path.join(repoRoot, 'deploy/io.odell.flighty-mcp.plist'), 'utf8');
+  assert.match(plist, /<string>8712<\/string>/);
+});
+
+test('service config: Mac mini defaults, file values and env overrides', () => {
+  const dir = mkdtempSync(path.join(repoRoot, '.test-build', 'flighty-config-'));
+  const file = path.join(dir, 'config.json');
+  const defaults = loadServiceConfig(file, {});
+  assert.equal(defaults.port, 8712);
+  assert.equal(defaults.path, '/mcp');
+  assert.equal(defaults.hourlySync, true);
+  assert.equal(defaults.allowWrites, true);
+  assert.equal(defaults.allowAccountDeletion, false);
+  assert.equal(defaults.cloudflareAccess, undefined);
+  assert.match(defaults.dbPath, /\.flighty-mcp\/flighty\.db$/);
+
+  writeFileSync(file, JSON.stringify({
+    allowedHosts: ['flighty-mcp.odell.io'],
+    cloudflareAccess: { teamDomain: 'aodell.cloudflareaccess.com', aud: 'aud-tag' },
+    flightyToken: TOKEN,
+    syncPagesPerRun: 3,
+  }));
+  const cfg = loadServiceConfig(file, { FLIGHTY_MCP_PORT: '9000', FLIGHTY_ALLOW_WRITES: 'false', FLIGHTY_MCP_DB: ':memory:' });
+  assert.equal(cfg.port, 9000);
+  assert.equal(cfg.allowWrites, false);
+  assert.equal(cfg.dbPath, ':memory:');
+  const env = buildEnv(cfg);
+  assert.equal(env.FLIGHTY_TOKEN, TOKEN);
+  assert.equal(env.FLIGHTY_ALLOW_WRITES, 'false');
+  assert.equal(env.FLIGHTY_SYNC_PAGES_PER_RUN, '3');
+  assert.equal(env.ACCESS_TEAM_DOMAIN, 'aodell.cloudflareaccess.com');
+  assert.equal(env.ACCESS_AUD, 'aud-tag');
+
+  writeFileSync(file, JSON.stringify({ allowedHosts: ['flighty.example.com'] }));
+  assert.throws(() => loadServiceConfig(file, {}), /example\.com placeholder/);
+});
+
+test('local database: migrations are recorded once and batches are atomic', async () => {
+  const dir = mkdtempSync(path.join(repoRoot, '.test-build', 'flighty-db-'));
+  const file = path.join(dir, 'nested', 'flighty.db');
+  const first = openDatabase(file);
+  const applied = first.sqlite.prepare('SELECT id FROM schema_migrations').all().map((row) => row.id);
+  assert.deepEqual(applied, ['0001_account_cache']);
+  await first.prepare('INSERT INTO account_cache (account_id, updated_at) VALUES (?, ?)').bind('a', 1).run();
+  await assert.rejects(first.batch([
+    first.prepare('INSERT INTO account_cache (account_id, updated_at) VALUES (?, ?)').bind('b', 1),
+    first.prepare('INSERT INTO account_cache (account_id, updated_at) VALUES (?, ?)').bind('a', 1),
+  ]));
+  assert.equal((await first.prepare('SELECT COUNT(*) AS n FROM account_cache').first()).n, 1);
+  assert.equal(await first.prepare('SELECT * FROM account_cache WHERE account_id = ?').bind('missing').first(), null);
+  first.close();
+  const again = openDatabase(file);
+  assert.equal(migrate(again.sqlite).length, 0);
+  assert.equal((await again.prepare('SELECT account_id FROM account_cache').all()).results[0].account_id, 'a');
+  again.close();
 });
 
 test('sync stores one page before fetching the next and reads do not sync again', async () => {

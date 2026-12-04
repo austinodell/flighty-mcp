@@ -7,8 +7,8 @@ import { pathToFileURL } from 'node:url';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
 // Emit inside the repo so bare imports (@bufbuild/protobuf, etc.) resolve to node_modules.
-mkdirSync(path.join(repoRoot, 'dist'), { recursive: true });
-const out = mkdtempSync(path.join(repoRoot, 'dist', 'flighty-'));
+mkdirSync(path.join(repoRoot, '.test-build'), { recursive: true });
+const out = mkdtempSync(path.join(repoRoot, '.test-build', 'flighty-'));
 execFileSync(
   'npx',
   ['--no-install', 'tsc', '--outDir', out, '--declaration', 'false', '--sourceMap', 'false', '--pretty', 'false'],
@@ -23,7 +23,7 @@ const { FlightyService } = await import(`${base}/service.js`);
 const { loadSettings } = await import(`${base}/config.js`);
 const { ENDPOINTS } = await import(`${base}/endpoints.js`);
 const { FlightyError, WritesDisabled } = await import(`${base}/errors.js`);
-const { appVersion, serverInfo } = await import(`${base}/version.js`);
+const { resolveVersion, serverInfo, setRuntimeInfo } = await import(`${base}/version.js`);
 
 // Synthetic fixtures only. Unmocked upstream fetches fail.
 const OWNER = '00000000-0000-4000-8000-000000000001';
@@ -549,18 +549,25 @@ test('update_ticket preserves editable fields and drops server metadata', async 
   assert.deepEqual(sent, { flightId: FLIGHT, pnr: 'ABC123', seatNumber: '2B', cabinClass: 'ECONOMY' });
 });
 
-test('appVersion uses APP_VERSION from the deploy and falls back to the development version', () => {
-  assert.equal(appVersion({ APP_VERSION: '0.4.0' }), '0.4.0');
-  assert.equal(appVersion({ APP_VERSION: '0.4.0-3-gabc1234' }), '0.4.0-3-gabc1234');
-  assert.equal(appVersion({ APP_VERSION: ' ' }), '0.0.0-development');
-  assert.equal(appVersion({}), '0.0.0-development');
-  assert.equal(appVersion(null), '0.0.0-development');
+test('version: a published package reports its own version; a checkout asks git', () => {
+  assert.deepEqual(resolveVersion('1.4.0', '/x', () => 'unused'), { version: '1.4.0', source: 'package' });
+  const git = (cmd) => (cmd[0] === 'describe' ? 'v1.3.0-2-gabc1234' : 'abc1234');
+  assert.deepEqual(resolveVersion('0.0.0-development', '/x', git), { version: 'v1.3.0-2-gabc1234', source: 'git', commit: 'abc1234' });
+  assert.deepEqual(resolveVersion('0.0.0-development', '/x', () => null), { version: '0.0.0-development', source: 'unknown' });
 });
 
-test('serverInfo adds the Worker version id and deploy time when the binding exists', () => {
-  assert.deepEqual(serverInfo({}), { name: 'flighty-mcp', version: '0.0.0-development' });
-  assert.deepEqual(
-    serverInfo({ APP_VERSION: '0.4.0', CF_VERSION_METADATA: { id: 'abc', tag: '', timestamp: '2026-11-09T22:00:00.000Z' } }),
-    { name: 'flighty-mcp', version: '0.4.0', worker_version_id: 'abc', deployed_at: '2026-11-09T22:00:00.000Z' },
-  );
+test('serverInfo reports the release, the process and the cache database', () => {
+  setRuntimeInfo({ dbPath: '/Users/a/.flighty-mcp/flighty.db', hourlySync: true });
+  const info = serverInfo({
+    version: { version: '1.4.0', source: 'package' },
+    startedAt: new Date('2026-12-04T00:00:00Z'),
+    now: new Date('2026-12-04T00:01:00Z'),
+  });
+  assert.equal(info.name, 'flighty-mcp');
+  assert.equal(info.version, '1.4.0');
+  assert.equal(info.runtime, 'mac-mini');
+  assert.equal(info.uptime_seconds, 60);
+  assert.equal(info.database, '/Users/a/.flighty-mcp/flighty.db');
+  assert.equal(info.hourly_sync, true);
+  assert.equal('worker_version_id' in info, false);
 });

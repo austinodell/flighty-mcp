@@ -1,29 +1,55 @@
 {
-  "name": "flighty-mcp",
+  "name": "@austinodell/flighty-mcp",
   "version": "0.0.0-development",
+  "description": "Unofficial Flighty MCP server for the Mac mini: flight lookups, the account sync cache in local SQLite, and write tools, over Streamable HTTP behind Cloudflare Tunnel + Access.",
+  "main": "dist/index.js",
   "type": "module",
-  "private": true,
+  "bin": {
+    "flighty-mcp": "dist/index.js"
+  },
   "scripts": {
-    "build": "wrangler deploy --dry-run --outdir dist",
-    "deploy": "wrangler deploy",
-    "dev": "wrangler dev",
-    "typecheck": "tsc --noEmit",
-    "test": "node --test --test-concurrency=1 test/*.test.mjs"
-  },
-  "dependencies": {
-    "@bufbuild/protobuf": "^2.2.0",
-    "@modelcontextprotocol/sdk": "^1.24.0",
-    "zod": "^3.25.0"
-  },
-  "devDependencies": {
-    "@cloudflare/workers-types": "^5",
-    "conventional-changelog-conventionalcommits": "^9.3.1",
-    "semantic-release": "^25.0.9",
-    "typescript": "^5",
-    "wrangler": "^4"
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "dev": "tsx src/index.ts",
+    "stdio": "node dist/index.js --stdio",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsx --test --test-concurrency=1 test/*.test.mjs test/*.test.ts",
+    "prepack": "npm run build"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/austinodell/flighty-mcp.git"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@bufbuild/protobuf": "^2.2.0",
+    "@modelcontextprotocol/sdk": "^1.24.0",
+    "better-sqlite3": "^13.2.0",
+    "express": "^5.3.0",
+    "zod": "^3.25.0"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.map",
+    "config.example.json",
+    "deploy",
+    "!deploy/__pycache__",
+    "package-lock.json",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.7",
+    "conventional-changelog-conventionalcommits": "^9.3.1",
+    "semantic-release": "^25.0.9",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
   }
 }

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Hourly check for a newer @austinodell/flighty-mcp on GitHub Packages.
+  The install-agent mode of deploy/update.sh fills in __HOME__ and __APP__
+  and copies this to ~/Library/LaunchAgents. The job runs
+  ~/.flighty-mcp/update.sh. StartInterval is 3600 seconds.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>io.odell.flighty-mcp-update</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__HOME__/.flighty-mcp/update.sh</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>__HOME__</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>__HOME__</string>
+    <key>FLIGHTY_MCP_APP</key>
+    <string>__APP__</string>
+    <key>PATH</key>
+    <string>/opt/homebrew/opt/node@22/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StartInterval</key>
+  <integer>3600</integer>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>StandardOutPath</key>
+  <string>/usr/local/var/log/mini/flighty-mcp-update.log</string>
+  <key>StandardErrorPath</key>
+  <string>/usr/local/var/log/mini/flighty-mcp-update.log</string>
+</dict>
+</plist>
