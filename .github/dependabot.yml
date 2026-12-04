@@ -9,9 +9,23 @@ updates:
       timezone: America/Chicago
     open-pull-requests-limit: 5
     groups:
+      # One PR per week for routine bumps; majors still get their own PR.
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # The Mac mini runs Homebrew node@22; keep the type definitions on that line.
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
+      # TypeScript 7 is the native (Go) compiler rewrite; upgrade it deliberately.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
+      # 10.x needs a newer changelog writer than @semantic-release/release-notes-generator
+      # bundles; release notes break. Upgrade together with semantic-release.
+      - dependency-name: conventional-changelog-conventionalcommits
+        update-types: [version-update:semver-major]
     commit-message:
+      # Conventional Commits: runtime dependency updates cut a patch release,
+      # dev-only ones don't (see .releaserc.json).
       prefix: deps
       prefix-development: chore
 

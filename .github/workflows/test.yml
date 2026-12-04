@@ -3,7 +3,7 @@ name: Test
 on:
   pull_request:
   workflow_dispatch:
-  # deploy.yml calls this before releasing and deploying.
+  # publish.yml calls this before publishing.
   workflow_call:
 
 permissions:
@@ -16,16 +16,18 @@ concurrency:
 
 jobs:
   test:
+    # Tests mock the Flighty API and stub launchctl; better-sqlite3 builds on Linux.
+    # ubuntu-latest keeps pull requests and publishing off the macOS runner queue.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Type-check
-        run: npx tsc --noEmit
+      - run: npm run typecheck
+      - run: npm run build
       - run: npm test
-      - name: Bundle
-        run: npm run build
+      - name: Package contents
+        run: npm pack --dry-run

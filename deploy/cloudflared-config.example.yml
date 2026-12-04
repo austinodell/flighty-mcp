@@ -1,0 +1,12 @@
+# The mini's "mini" tunnel is remotely managed: add the public hostname in
+# Zero Trust (Networks -> Tunnels -> mini -> Public hostnames) instead of
+# editing a local file. This is the equivalent locally-managed ingress rule.
+tunnel: mini
+credentials-file: /Users/YOU/.cloudflared/TUNNEL-UUID.json
+
+ingress:
+  - hostname: flighty-mcp.example.com
+    service: http://127.0.0.1:8712
+    originRequest:
+      keepAliveTimeout: 90s
+  - service: http_status:404

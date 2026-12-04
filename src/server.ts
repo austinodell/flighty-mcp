@@ -6,11 +6,10 @@ import { z } from 'zod';
 import * as proto from './proto.js';
 import { FlightyClient, tokenSubject, uuidText } from './client.js';
 import { WEBSOCKET_URL } from './config.js';
-import { getEnv } from './env.js';
 import { ENDPOINTS, catalog, pathKeys } from './endpoints.js';
 import { FlightyError } from './errors.js';
 import { FlightyService, isDate } from './service.js';
-import { appVersion, serverInfo } from './version.js';
+import { serverInfo, VERSION } from './version.js';
 
 const READ: ToolAnnotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
 const LOCAL: ToolAnnotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
@@ -24,10 +23,10 @@ const INSTRUCTIONS =
   'Writes are enabled by default and require explicit user intent. Account deletion is disabled by default. ' +
   'Core flight edits have been live-tested; additional account and integration operations have only mock coverage. ' +
   'Do not delete, import, link accounts, register devices or submit bulk changes without a specific request. ' +
-  'Never ask for bearer tokens in tool arguments; credentials arrive through Worker secrets or request headers. ' +
+  'Never ask for bearer tokens in tool arguments; credentials come from the server config or request headers. ' +
   'Omitted optional mutation fields may clear existing values; use update_ticket to preserve known fields. ' +
-  'Rate limits are undocumented. Read tools serve the D1 account cache; call refresh_cache to sync. ' +
-  'The hourly job and refresh_cache fetch one sync page per invocation. Avoid polling.';
+  'Rate limits are undocumented. Read tools serve the local SQLite account cache; call refresh_cache to sync. ' +
+  'The hourly job and refresh_cache sync page by page in the background. Avoid polling.';
 
 const jsonObject = () => z.record(z.string(), z.any());
 const stringMap = () => z.record(z.string(), z.string());
@@ -37,15 +36,6 @@ function toolArgs(schema: { shape: unknown }) {
   return schema.shape as any;
 }
 
-/** The request's env, or null when no request has set it (tests). */
-function currentEnv() {
-  try {
-    return getEnv();
-  } catch {
-    return null;
-  }
-}
-
 function text(value: unknown) {
   return { content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }] };
 }
@@ -53,7 +43,7 @@ function text(value: unknown) {
 export function createServer(resolveToken: () => string): McpServer {
   const api = new FlightyClient();
   const service = new FlightyService(api);
-  const server = new McpServer({ name: 'flighty', version: appVersion(currentEnv()) }, { instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: 'flighty', version: VERSION }, { instructions: INSTRUCTIONS });
 
   const tool = <S extends z.ZodObject<any>>(
     name: string,
@@ -75,10 +65,10 @@ export function createServer(resolveToken: () => string): McpServer {
 
   tool(
     'get_server_info',
-    'Which version of flighty-mcp is running and when that Worker version was deployed. Use it to check that a release is live. This tool performs no network requests.',
+    'Which version of flighty-mcp is running on the Mac mini, since when, and where its cache database lives. Use it to check that a release is live. This tool performs no network requests.',
     z.object({}),
     LOCAL,
-    () => serverInfo(currentEnv()),
+    () => serverInfo(),
   );
 
   tool(
@@ -111,7 +101,7 @@ export function createServer(resolveToken: () => string): McpServer {
 
   tool(
     'sync_account',
-    'Refresh or report the cached account snapshot without submitting changes. Uses POST /v1/sync/full with NO body, one page per Worker invocation, continued by the sync queue. Not the apply_changes tool. Returns record counts, cache_age_seconds and last_refreshed. Repeated manual refreshes within 60 seconds reuse the last complete snapshot. get_account_records reads categories from the cache.',
+    'Refresh or report the cached account snapshot without submitting changes. Uses POST /v1/sync/full with NO body, one page per step, continued by the background sync queue. Not the apply_changes tool. Returns record counts, cache_age_seconds and last_refreshed. Repeated manual refreshes within 60 seconds reuse the last complete snapshot. get_account_records reads categories from the cache.',
     z.object({ refresh: z.boolean().default(true) }),
     READ,
     (input) => service.refreshCache(resolveToken(), { refresh: input.refresh }),
@@ -119,7 +109,7 @@ export function createServer(resolveToken: () => string): McpServer {
 
   tool(
     'refresh_cache',
-    'Sync the Flighty account into the cache and return status, record counts, cache_age_seconds and last_refreshed. Read tools serve this cache instead of downloading the account on every call. A manual refresh within 60 seconds reports refresh_limited and does not call Flighty again. The default account continues page-by-page through the sync queue so a full sync is not held in Worker memory. The hourly cron starts the same refresh.',
+    'Sync the Flighty account into the cache and return status, record counts, cache_age_seconds and last_refreshed. Read tools serve this cache instead of downloading the account on every call. A manual refresh within 60 seconds reports refresh_limited and does not call Flighty again. The default account continues page-by-page through the sync queue so a full sync is not held in memory. The hourly timer starts the same refresh.',
     z.object({}),
     READ,
     () => service.refreshCache(resolveToken(), { refresh: true }),
@@ -435,24 +425,31 @@ export function createServer(resolveToken: () => string): McpServer {
 }
 
 async function waitForSync(token: string, timeoutSeconds: number, invalidate: () => Promise<void>): Promise<Record<string, boolean>> {
-  let socket: WebSocket;
+  let socket: WebSocket | undefined;
   try {
-    const response = await fetch(WEBSOCKET_URL, { headers: { Upgrade: 'websocket' }, signal: AbortSignal.timeout(10_000) });
-    if (!response.webSocket) throw new Error('upgrade refused');
-    socket = response.webSocket;
-    socket.accept();
-    socket.send(proto.encode('FlightyWebsocketsClientMessage', { registerSession: { tokens: [token] } }));
+    // Node 22's built-in WebSocket (the Worker used a fetch() upgrade).
+    const ws = new WebSocket(WEBSOCKET_URL);
+    socket = ws;
+    ws.binaryType = 'arraybuffer';
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('connect timeout')), 10_000);
+      ws.addEventListener('open', () => { clearTimeout(timer); resolve(); }, { once: true });
+      ws.addEventListener('error', () => { clearTimeout(timer); reject(new Error('connect failed')); }, { once: true });
+    });
+    ws.send(proto.encode('FlightyWebsocketsClientMessage', { registerSession: { tokens: [token] } }));
   } catch {
+    try { socket?.close(); } catch { /* not open */ }
     throw new FlightyError('Flighty websocket request failed.');
   }
+  const open = socket!;
   return await new Promise((resolve, reject) => {
     const finish = (result: Record<string, boolean> | Error) => {
       clearTimeout(timer);
-      try { socket.close(1000); } catch { /* already closed */ }
+      try { open.close(1000); } catch { /* already closed */ }
       if (result instanceof Error) reject(result); else resolve(result);
     };
     const timer = setTimeout(() => finish({ sync_requested: false, timed_out: true }), timeoutSeconds * 1000);
-    socket.addEventListener('message', (event) => {
+    open.addEventListener('message', (event) => {
       if (typeof event.data === 'string') return;
       const bytes = new Uint8Array(event.data as ArrayBuffer);
       if (bytes.length > 1024 * 1024) return finish(new FlightyError('Flighty websocket request failed.'));
@@ -464,7 +461,7 @@ async function waitForSync(token: string, timeoutSeconds: number, invalidate: ()
       }
       if ('requestSync' in message) invalidate().then(() => finish({ sync_requested: true }), finish);
     });
-    socket.addEventListener('close', () => finish({ sync_requested: false }));
-    socket.addEventListener('error', () => finish(new FlightyError('Flighty websocket request failed.')));
+    open.addEventListener('close', () => finish({ sync_requested: false }));
+    open.addEventListener('error', () => finish(new FlightyError('Flighty websocket request failed.')));
   });
 }

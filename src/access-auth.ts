@@ -1,15 +1,17 @@
-/** The two bindings this module reads. Any Worker Env that declares them satisfies it. */
+import type { JsonWebKey } from "node:crypto";
+
+/** The two bindings this module reads. buildEnv (config.ts) fills them from cloudflareAccess. */
 export interface AccessEnv {
   ACCESS_TEAM_DOMAIN?: unknown;
   ACCESS_AUD?: unknown;
 }
 
 /**
- * Cloudflare Access sits in front of restaurant-mcp.odell.io (a self-hosted Access
+ * Cloudflare Access sits in front of flighty-mcp.odell.io (a self-hosted Access
  * application with Managed OAuth). Access authenticates the caller and forwards the
- * request with a signed `Cf-Access-Jwt-Assertion` JWT. The Worker never trusts the
+ * request with a signed `Cf-Access-Jwt-Assertion` JWT. The server never trusts the
  * request on its own: it verifies that JWT's signature, issuer, audience and expiry on
- * every call, so a request that reaches the Worker by any path other than that Access
+ * every call, so a request that reaches the server by any path other than that Access
  * application is rejected.
  *
  * Who may connect is decided by the Access policy, not by this code.
@@ -50,7 +52,7 @@ export type AccessResult =
   | { ok: false; status: 401 | 500; reason: string };
 
 function log(message: string, fields: Record<string, unknown> = {}) {
-  console.log(JSON.stringify({ message, ...fields }));
+  console.error(JSON.stringify({ message, ...fields }));
 }
 
 function decodeSegment(segment: string): Uint8Array {
@@ -123,8 +125,8 @@ async function verify(token: string, host: string, audience: string): Promise<Ac
   return claims;
 }
 
-/** Verify the Access JWT on a request. Fails closed when the Worker is not configured. */
-export async function verifyAccessRequest(request: Request, env: AccessEnv): Promise<AccessResult> {
+/** Verify the Access JWT on a request. Fails closed when Access is not configured. */
+export async function verifyAccessRequest(request: { headers: { get(name: string): string | null } }, env: AccessEnv): Promise<AccessResult> {
   const host = typeof env.ACCESS_TEAM_DOMAIN === "string" ? teamHost(env.ACCESS_TEAM_DOMAIN) : "";
   const audience = typeof env.ACCESS_AUD === "string" ? env.ACCESS_AUD.trim() : "";
   if (!host || !audience) {

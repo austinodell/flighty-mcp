@@ -39,12 +39,12 @@ replacement account or a list of desired flights. No `changes` field is sent.
 
 `SyncResponseProto` contains `data[]` and `pagination { nextUrl, moreData }`.
 Only query parameters from `nextUrl` are copied onto the fixed sync path, as
-the app does. When D1 is bound, each page is decoded, trimmed, and written
+the app does. With the local SQLite cache, each page is decoded, trimmed, and written
 before the next page is fetched, and reads are served from the last published
 generation. A manual refresh within 60 seconds reuses that generation. The
-hourly cron and `refresh_cache` continue a refresh one page per invocation.
+hourly timer and `refresh_cache` continue a refresh one page per queue step.
 Cycles, missing cursors, page limits, response limits or schema failures abort
-without publishing a partial generation. Without D1, the process keeps one
+without publishing a partial generation. Without a cache database, the process keeps one
 in-memory snapshot and still decodes a single page at a time.
 
 The stream includes reference catalogs, other accessible users, updates and
@@ -174,7 +174,7 @@ FlightyWebsocketsServerMessage { requestSync {} }
 ```
 
 `wait_for_sync` waits once (maximum 30 seconds) and marks the account cache dirty on
-requestSync. With D1, that enqueues a refresh for the default `FLIGHTY_TOKEN`
+requestSync. With the cache database, that enqueues a refresh for the default `flightyToken`
 account. It does not write account data or subscribe to flights. Its protocol
 is mocked in the automated suite; it has not been used to validate mutations.
 

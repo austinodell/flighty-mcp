@@ -106,7 +106,7 @@ export class Snapshot {
   }
 }
 
-// Module scope survives across requests within one Worker isolate. Only token
+// Module scope survives across requests within this process. Only token
 // fingerprints, never raw credentials, are used as keys.
 const CACHE = new Map<string, Snapshot>();
 const IN_FLIGHT = new Map<string, Promise<Snapshot>>();
@@ -141,7 +141,7 @@ export class FlightyClient {
     return true;
   }
 
-  /** In-memory snapshot from this isolate, without starting a download. */
+  /** In-memory snapshot from this process, without starting a download. */
   async peekSnapshot(token: string): Promise<Snapshot | null> {
     const cached = CACHE.get(await sha256(validateToken(token)));
     return cached ? cached.clone() : null;
@@ -532,7 +532,7 @@ export class FlightyClient {
   }
 }
 
-/** Test hook: drop all cached snapshots in this isolate. */
+/** Test hook: drop all cached snapshots in this process. */
 export function clearCache(): void {
   CACHE.clear();
   IN_FLIGHT.clear();
